@@ -39,6 +39,7 @@ func TestOIDCAuthorizationCode(t *testing.T) {
 	}
 	var flows sync.Map
 	var exchanges atomic.Int32
+	var jwksUnavailable atomic.Bool
 	mux := http.NewServeMux()
 	server := httptest.NewTLSServer(mux)
 	defer server.Close()
@@ -54,6 +55,10 @@ func TestOIDCAuthorizationCode(t *testing.T) {
 		})
 	})
 	mux.HandleFunc("/keys", func(w http.ResponseWriter, _ *http.Request) {
+		if jwksUnavailable.Swap(false) {
+			http.Error(w, "keys temporarily unavailable", http.StatusServiceUnavailable)
+			return
+		}
 		replyJSON(w, map[string]any{"keys": []map[string]string{{
 			"kty": "RSA", "alg": "RS256", "kid": "test-key", "use": "sig",
 			"n": base64.RawURLEncoding.EncodeToString(key.N.Bytes()),
@@ -118,6 +123,9 @@ func TestOIDCAuthorizationCode(t *testing.T) {
 			http.Error(w, "signing failed", http.StatusInternalServerError)
 			return
 		}
+		if code == "jwks-unavailable" {
+			jwksUnavailable.Store(true)
+		}
 		replyJSON(w, map[string]string{"access_token": "fixture", "token_type": "Bearer", "id_token": idToken})
 	})
 	store := newStore()
@@ -132,6 +140,7 @@ func TestOIDCAuthorizationCode(t *testing.T) {
 		code string
 		want error
 	}{
+		{"jwks-unavailable", auth.ErrUnavailable},
 		{"success", nil},
 		{"wrong-nonce", auth.ErrInvalid},
 		{"wrong-audience", auth.ErrInvalid},

@@ -1,9 +1,12 @@
 package auth_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -11,6 +14,7 @@ import (
 	"time"
 
 	"github.com/ArtefactoO/platform-kit/auth"
+	"github.com/ArtefactoO/platform-kit/logging"
 )
 
 const origin = "https://app.example"
@@ -36,6 +40,38 @@ func cookieRequest(method string, cookies []*http.Cookie) *http.Request {
 		r.AddCookie(cookie)
 	}
 	return r
+}
+
+func TestAuthenticatedRouteLogging(t *testing.T) {
+	sessions, cookies := newSession(t, newStore())
+	guard, err := auth.NewAuthenticator(sessions, nil, origin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	allow := func(*http.Request, auth.Actor) (bool, error) { return true, nil }
+	endpoint := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	})
+	const pattern = "GET /items/{id}"
+	protectedRoute := http.NewServeMux()
+	protectedRoute.Handle(pattern, guard.Require(allow, endpoint))
+	protectedMux := http.NewServeMux()
+	protectedMux.Handle(pattern, endpoint)
+
+	for _, handler := range []http.Handler{protectedRoute, guard.Require(allow, protectedMux)} {
+		var output bytes.Buffer
+		logger := slog.New(slog.NewJSONHandler(&output, nil))
+		r := cookieRequest(http.MethodGet, cookies)
+		r.URL.Path = "/items/example"
+		w := httptest.NewRecorder()
+		logging.HTTP(logger, handler).ServeHTTP(w, r)
+		var entry struct {
+			Pattern string `json:"pattern"`
+		}
+		if err := json.Unmarshal(output.Bytes(), &entry); err != nil || w.Code != 204 || entry.Pattern != pattern {
+			t.Fatalf("status %d, log %s", w.Code, output.String())
+		}
+	}
 }
 
 func TestSessionLifecycle(t *testing.T) {

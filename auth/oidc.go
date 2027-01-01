@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
@@ -189,7 +190,14 @@ func (o *OIDC) Complete(w http.ResponseWriter, r *http.Request) (Actor, error) {
 	}
 	raw, _ := token.Extra("id_token").(string)
 	verified, err := o.verifier.Verify(ctx, raw)
-	if err != nil || subtle.ConstantTimeCompare([]byte(verified.Nonce), []byte(attempt.Nonce)) != 1 {
+	if err != nil {
+		// go-oidc v3.22.0 formats key set errors with %v, discarding the cause.
+		if strings.HasPrefix(err.Error(), "failed to verify signature: fetching keys oidc: get keys failed: 503 ") {
+			return Actor{}, ErrUnavailable
+		}
+		return Actor{}, ErrInvalid
+	}
+	if subtle.ConstantTimeCompare([]byte(verified.Nonce), []byte(attempt.Nonce)) != 1 {
 		return Actor{}, ErrInvalid
 	}
 	if verified.AccessTokenHash != "" && verified.VerifyAccessToken(token.AccessToken) != nil {

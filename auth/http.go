@@ -56,15 +56,17 @@ func (a *Authenticator) Require(policy Policy, next http.Handler) http.Handler {
 			problem.Write(w, r, problem.New(http.StatusServiceUnavailable, "", ""))
 			return
 		}
-		r = r.WithContext(context.WithValue(r.Context(), actorKey{}, actor))
+		authed := r.WithContext(context.WithValue(r.Context(), actorKey{}, actor))
 		if policy != nil {
-			allowed, err := policy(r, actor)
+			allowed, err := policy(authed, actor)
 			if err != nil {
 				problem.Write(w, r, problem.New(http.StatusServiceUnavailable, "", ""))
 				return
 			}
 			if allowed {
-				next.ServeHTTP(w, r)
+				// A downstream ServeMux sets Pattern on the context copy.
+				defer func() { r.Pattern = authed.Pattern }()
+				next.ServeHTTP(w, authed)
 				return
 			}
 		}
