@@ -192,7 +192,7 @@ func (o *OIDC) Complete(w http.ResponseWriter, r *http.Request) (Actor, error) {
 	verified, err := o.verifier.Verify(ctx, raw)
 	if err != nil {
 		// go-oidc v3.22.0 formats key set errors with %v, discarding the cause.
-		if strings.HasPrefix(err.Error(), "failed to verify signature: fetching keys oidc: get keys failed: 503 ") {
+		if strings.HasPrefix(err.Error(), "failed to verify signature: fetching keys ") {
 			return Actor{}, ErrUnavailable
 		}
 		return Actor{}, ErrInvalid
