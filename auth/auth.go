@@ -1,5 +1,5 @@
-// Package auth provides OIDC login, browser sessions, API keys, and HTTP
-// authorization. The application supplies storage and domain policy.
+// Package auth provides OIDC and local login, browser sessions, API keys, and
+// HTTP authorization. The application supplies storage and domain policy.
 package auth
 
 import (

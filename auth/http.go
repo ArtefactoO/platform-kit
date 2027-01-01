@@ -28,11 +28,8 @@ func NewAuthenticator(sessions *Sessions, keys *APIKeys, origin string) (*Authen
 	if sessions == nil && keys == nil {
 		return nil, ErrConfiguration
 	}
-	if sessions != nil {
-		parsed, ok := httpsURL(origin)
-		if !ok || origin != "https://"+parsed.Host {
-			return nil, ErrConfiguration
-		}
+	if sessions != nil && !validOrigin(origin) {
+		return nil, ErrConfiguration
 	}
 	return &Authenticator{sessions: sessions, keys: keys, origin: origin}, nil
 }
@@ -109,6 +106,11 @@ func (a *Authenticator) authenticate(r *http.Request) (Actor, error) {
 		return Actor{}, errCSRF
 	}
 	return session.Actor, nil
+}
+
+func validOrigin(origin string) bool {
+	parsed, ok := httpsURL(origin)
+	return ok && origin == "https://"+parsed.Host
 }
 
 func httpsURL(raw string) (*url.URL, bool) {

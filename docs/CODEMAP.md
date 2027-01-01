@@ -9,7 +9,7 @@ Go packages for HTTP services, identity, logging and audit.
 |---|---:|---|
 | `audit` | 1 | Package audit validates and records structured application audit events. — `Writer` (iface), `Change` (struct), `Event` (struct), `Target` (struct), `Value` (struct), `Result` (type), `Bool` (fn), `Int` (fn), `Label` (fn), `Write` (fn) |
 | `audit/postgres` | 1 | Package postgres adapts a caller-owned pgx transaction to audit.Writer. — `Writer` (struct) |
-| `auth` | 5 | Package auth provides OIDC login, browser sessions, API keys, and HTTP authorization. — `AttemptStore` (iface), `KeyStore` (iface), `SessionStore` (iface), `APIKeys` (struct), `Actor` (struct), `Attempt` (struct), `Authenticator` (struct), `IssuedKey` (struct), `KeyRecord` (struct), `OIDC` (struct) (+12) |
+| `auth` | 6 | Package auth provides OIDC and local login, browser sessions, API keys, and HTTP authorization. — `AttemptStore` (iface), `KeyStore` (iface), `SessionStore` (iface), `APIKeys` (struct), `Actor` (struct), `Attempt` (struct), `Authenticator` (struct), `IssuedKey` (struct), `KeyRecord` (struct), `LocalLogin` (struct) (+15) |
 | `examples/service` | 1 | Command service demonstrates a conditional update entirely in memory. |
 | `logging` | 2 | Package logging provides JSON logging and HTTP access logs. — `HTTP` (fn), `New` (fn) |
 | `problem` | 1 | Package problem writes RFC 9457 HTTP error responses. — `Problem` (struct), `New` (fn), `Write` (fn) |
