@@ -1,0 +1,71 @@
+[project]
+name = "platform-kit"
+summary = "Go packages for HTTP services, identity, logging and audit."
+
+[codemap]
+output = "docs/CODEMAP.md"
+max_symbols_per_module = 10
+include_dirs = ["audit", "auth", "logging", "problem", "requestid", "revision", "examples"]
+exclude_patterns = ["_test.go", ".test.ts", ".test.tsx", "_test.py", "__tests__", "testdata", "schema.d.ts", "fonts"]
+show_module_deps = true
+
+[doc_lint]
+include = ["AGENTS.md", "README.md", "**/AGENTS.md"]
+forbid_line_refs = true
+check_relative_links = true
+check_anchors = true
+check_backtick_paths = true
+max_agents_lines = 80
+max_domain_agents_lines = 45
+
+[audit]
+# Optional storage adapter imported by consumers of the module.
+allow_orphan_modules = ["audit/postgres"]
+
+[arch_lint]
+forbid_cycles = true
+
+[[arch_lint.rules]]
+name = "http-primitives-stay-independent"
+from = ["requestid/**", "logging/**", "revision/**", "problem/**"]
+forbid_imports = ["github.com/ArtefactoO/platform-kit/auth", "github.com/ArtefactoO/platform-kit/audit", "github.com/jackc/pgx/v5", "github.com/coreos/go-oidc/v3/oidc"]
+reason = "Basic HTTP helpers work without identity providers or a database."
+
+[[arch_lint.rules]]
+name = "examples-are-consumers"
+from = ["auth/**", "audit/**", "requestid/**", "logging/**", "revision/**", "problem/**"]
+forbid_imports = ["github.com/ArtefactoO/platform-kit/examples/**"]
+reason = "Examples depend on the public packages."
+
+[arch_lint.file_size]
+max_lines = 500
+strict_ratchet = true
+
+[arch_lint.comments]
+max_block_lines = 10
+forbid_banners = true
+check_doc_refs = true
+forbid_commented_code = true
+
+[arch_lint.duplicates]
+min_lines = 18
+similarity = 0.85
+
+[arch_lint.test_hygiene]
+forbid_fixed_sleep = true
+
+[arch_lint.security]
+forbid_secrets = true
+forbid_insecure_tls = true
+forbid_sql_concat = true
+forbid_hardcoded_dsn = true
+forbid_sql_without_ctx = true
+
+[[impact.doc_owners]]
+paths = ["auth/**", "audit/**", "logging/**", "requestid/**", "problem/**", "revision/**", "examples/**"]
+docs = ["AGENTS.md", "README.md"]
+
+[[doctor.tools]]
+name = "go"
+required = true
+version_args = ["version"]
