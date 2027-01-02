@@ -10,7 +10,7 @@ exclude_patterns = ["_test.go", ".test.ts", ".test.tsx", "_test.py", "__tests__"
 show_module_deps = true
 
 [doc_lint]
-include = ["AGENTS.md", "README.md", "**/AGENTS.md"]
+include = ["AGENTS.md", "README.md", "**/AGENTS.md", "docs/guides/*.md"]
 forbid_line_refs = true
 check_relative_links = true
 check_anchors = true
