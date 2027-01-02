@@ -1,0 +1,51 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: ./scripts/peek check --format github
+      - name: Summarize changes
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: ./scripts/peek impact --base "$BASE" --brief >> "$GITHUB_STEP_SUMMARY"
+      - name: Check example routes
+        run: ./scripts/poke contract --config poke.toml --out "$RUNNER_TEMP/contract" --annotations github
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.26.x'
+          check-latest: true
+      - name: Test minimum Go version
+        run: go test -mod=readonly ./...
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.x'
+          check-latest: true
+      - name: Verify module and formatting
+        run: |
+          go mod tidy -diff
+          go mod verify
+          gofmt -l . > "$RUNNER_TEMP/unformatted"
+          cat "$RUNNER_TEMP/unformatted"
+          test ! -s "$RUNNER_TEMP/unformatted"
+      - run: go vet ./...
+      - run: go test -race -mod=readonly ./...

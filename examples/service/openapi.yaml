@@ -1,0 +1,67 @@
+openapi: 3.2.1
+info:
+  title: Conditional message update
+  version: 1.0.0
+servers:
+  - url: /
+    description: In-memory example
+security: []
+paths:
+  /message:
+    get:
+      operationId: readMessage
+      summary: Read the message and its current revision
+      responses:
+        '200':
+          description: Current text
+          headers:
+            ETag:
+              required: true
+              schema: {type: string}
+          content:
+            text/plain:
+              schema: {type: string}
+    put:
+      operationId: replaceMessage
+      summary: Replace the message if the given revision is current
+      parameters:
+        - name: If-Match
+          in: header
+          required: true
+          schema: {type: string}
+          example: '"1"'
+      requestBody:
+        description: UTF-8 text limited to 256 bytes
+        required: true
+        content:
+          text/plain:
+            schema: {type: string, minLength: 1, maxLength: 256}
+      responses:
+        '204':
+          description: Message saved
+        '400':
+          $ref: '#/components/responses/Problem'
+        '412':
+          $ref: '#/components/responses/Problem'
+        '428':
+          $ref: '#/components/responses/Problem'
+components:
+  responses:
+    Problem:
+      description: Invalid input, stale revision, or missing precondition
+      headers:
+        X-Request-ID:
+          required: true
+          schema: {type: string}
+      content:
+        application/problem+json:
+          schema:
+            type: object
+            required: [type, title, status, code, request_id]
+            properties:
+              type: {type: string}
+              title: {type: string}
+              status: {type: integer}
+              code: {type: string}
+              request_id: {type: string}
+              detail: {type: string}

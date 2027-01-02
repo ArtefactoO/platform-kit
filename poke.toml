@@ -1,0 +1,4 @@
+[contract]
+openapi = "examples/service/openapi.yaml"
+router = "examples/service"
+openapi_scope = "full"
