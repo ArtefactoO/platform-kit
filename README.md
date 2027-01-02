@@ -2,148 +2,90 @@
 
 [![CI](https://github.com/ArtefactoO/platform-kit/actions/workflows/ci.yml/badge.svg)](https://github.com/ArtefactoO/platform-kit/actions/workflows/ci.yml)
 
-Пакеты для HTTP-сервисов на Go 1.26 и новее. Подключайте их по отдельности к обычному `net/http`. Например, можно связать ошибку API с записью в JSON-логе по идентификатору запроса и защитить данные от одновременного редактирования.
+Go packages for HTTP services using `net/http`. Trace an API error back to a log entry, prevent two writers from overwriting each other, or record an authenticated change in a PostgreSQL transaction.
 
-## Установка и обновление
+## Install
 
-В каталоге своего Go-модуля выполните команду для нужного пакета:
+Use **Go 1.26 or later**. From your application's module directory, add the package you need.
 
 ```sh
 go get github.com/ArtefactoO/platform-kit/auth@latest
 ```
 
-Для обновления всего модуля используйте `go get github.com/ArtefactoO/platform-kit@latest`. Go выбирает последнюю стабильную версию и записывает ее в `go.mod`. Чтобы получить следующий релиз, повторите команду. Все пакеты используют одну версию. [Правила выбора версии в Go](https://go.dev/ref/mod#version-queries)
-
-## Быстрый старт
-
-Из корня репозитория запустите пример. Он использует `httptest` и хранит сообщение в памяти.
+All packages share one module version. Update them together with this command.
 
 ```sh
-go run ./examples/service
+go get github.com/ArtefactoO/platform-kit@latest
 ```
 
-Запрос `GET /message` возвращает версию `"1"`. Первый `PUT` с этой версией проходит с кодом 204. Второй получает 412. Поле `request_id` в теле ошибки совпадает с заголовком `X-Request-ID` и полем в логе.
+Go resolves `@latest` to a release and records a concrete version in `go.mod`. Run the command again when you want to upgrade. To reproduce a build, use a specific version such as `@v0.1.0`. See [Go version queries](https://go.dev/ref/mod#version-queries) and the [latest GitHub release](https://github.com/ArtefactoO/platform-kit/releases/latest).
 
-Так можно подключить логирование к своему обработчику:
+## Try a conflicting update
 
-```go
-logger, err := logging.New("example")
-if err != nil {
-    return err
-}
-handler := requestid.Middleware(logging.HTTP(logger, mux))
+Run the [in-memory example](examples/service/main.go) directly from the published module. It uses `httptest` and needs no database or running server.
+
+```sh
+go run github.com/ArtefactoO/platform-kit/examples/service@latest
 ```
 
-Импорты и полный пример есть в [main.go](examples/service/main.go). Уровень логирования задает `LOG_LEVEL`, по умолчанию `INFO`. Маскирование опирается на имена полей. Используйте постоянный текст сообщения и передавайте только безопасные значения атрибутов.
-
-## Пакеты
-
-| Пакет | Назначение |
-| --- | --- |
-| [requestid](requestid) | Генерирует новый идентификатор на сервере и передает его в контекст и заголовок ответа |
-| [logging](logging) | Пишет JSON через slog, маскирует чувствительные поля, фиксирует маршрут, статус и длительность |
-| [problem](problem) | Формирует ответы [RFC 9457](https://www.rfc-editor.org/rfc/rfc9457.html) с машинным кодом ошибки |
-| [revision](revision) | Проверяет условия создания и обновления ресурса |
-| [auth](auth) | Поддерживает OIDC, локальный вход, серверные сессии, персональные и сервисные ключи, проверяет политику доступа приложения |
-| [audit](audit) | Проверяет событие аудита и связывает его с запросом и операцией |
-| [audit/postgres](audit/postgres) | Записывает событие через транзакцию вызывающего кода |
-
-### Условная запись
-
-Профиль обновления принимает один сильный числовой ETag в кавычках. При создании используйте `If-None-Match: *`. Отсутствие обязательного условия дает 428, неподдерживаемый формат дает 400, устаревшая версия дает 412. Код 409 подходит для отдельного конфликта состояния. См. [RFC 9110](https://www.rfc-editor.org/rfc/rfc9110.html#section-13.1.1) и [RFC 6585](https://www.rfc-editor.org/rfc/rfc6585.html#section-3).
+From a checkout, use `go run ./examples/service` to run the local code. The example reads the message once and uses the returned ETag for two writes. Only the first write succeeds.
 
 ```mermaid
-flowchart LR
-    A[PUT] --> B[Захват блокировки]
-    B --> C{Версия совпала?}
-    C -->|Да| D[Сохранить текст и увеличить версию]
-    C -->|Нет| E[Сохранить прежнее значение]
-    D --> F[Освободить блокировку]
-    E --> F
-    F --> G[204 или 412]
+sequenceDiagram
+    participant A as Client
+    participant S as Message handler
+    A->>S: GET /message
+    S-->>A: 200, ETag "1"
+    A->>S: PUT /message, If-Match "1"
+    S-->>A: 204, saved as revision 2
+    A->>S: PUT /message, If-Match "1"
+    S-->>A: 412, precondition_failed
 ```
 
-Проверяйте версию и меняйте данные атомарно. В примере это делает один mutex. В PostgreSQL можно включить ожидаемую версию в условие UPDATE и проверять результат записи.
+Find the `request_id` in the 412 response and match it to the JSON log for the failed write. The [OpenAPI document](examples/service/openapi.yaml) describes both routes. The [concurrent writer test](examples/service/main_test.go) checks that exactly one writer wins.
 
-### Доступ и аудит
+## Package guides
 
-Приложение задает хранилища и политику доступа к объектам. Для входа через [OpenID Connect](https://openid.net/specs/openid-connect-core-1_0.html#IDTokenValidation) с [PKCE](https://www.rfc-editor.org/rfc/rfc9700.html) вызовите `auth.Discover` с адресом доверенного провайдера и фиксированным HTTPS callback. Метод `Begin` возвращает адрес перенаправления, а `Complete` проверяет ответ и возвращает идентичность пользователя.
+- [requestid](docs/guides/requestid.md) links the response header to the request context and log entry.
+- [logging](docs/guides/logging.md) writes JSON logs and masks sensitive fields.
+- [problem](docs/guides/problem.md) returns RFC 9457 errors with a machine-readable code.
+- [revision](docs/guides/revision.md) checks preconditions for creates, updates and deletes.
+- [auth](docs/guides/auth.md) handles OIDC, browser sessions, API keys and a [backup administrator](docs/guides/auth.md#local-administrator).
+- [audit](docs/guides/audit.md) records who changed a resource and which fields changed.
+- [audit/postgres](docs/guides/audit-postgres.md) writes the event in the same transaction as the change.
 
-| Интерфейс приложения | Обязательное условие |
-| --- | --- |
-| [AttemptStore](auth/oidc.go) | Привязать попытку входа к браузеру и атомарно погасить ее при первом совпадении до истечения срока |
-| [SessionStore](auth/session.go) | При продлении заменить дайджест сессии и CSRF в одной транзакции |
-| [KeyStore](auth/apikey.go) | Хранить дайджест ключа, при перевыпуске атомарно заменить активный ключ и сохранить владельца |
+The application supplies storage for login attempts, sessions and keys. It also decides which operations each actor can perform. The [local login example](auth/local_example_test.go) uses an in-memory store and a generated password.
 
-Метод `Require` вызывает политику приложения с проверенным `Actor`. Отсутствие политики закрывает доступ. Для проверки прав используйте пару `Issuer` и `Subject` вместе с типом субъекта и способом входа.
+## Development
 
-Чтобы шаблон маршрута попадал в лог даже при отказе в доступе, назначайте политику на метод внутри `ServeMux`. В этом примере `guard` создан через `auth.NewAuthenticator`, а `canEdit` проверяет право текущего пользователя менять конкретный объект.
-
-```go
-mux.Handle("PUT /items/{id}", guard.Require(canEdit, updateItem))
-handler := requestid.Middleware(logging.HTTP(logger, mux))
-```
-
-Для изменения данных через cookie нужны точный HTTPS Origin и заголовок `X-CSRF-Token`. Защищайте продление и завершение сессии политикой, которая допускает только сессионную аутентификацию. Код 401 означает недействительные учетные данные, 403 означает отказ в доступе, 503 означает сбой проверки.
-
-Для адаптера PostgreSQL примените [схему](audit/postgres/schema.sql) через свои миграции. Передайте в `postgres.Writer{Tx: tx}` транзакцию, в которой меняете данные. При ошибке записи отменяйте транзакцию. Событию нужен хотя бы один идентификатор запроса или операции. Для причины используйте код из словаря приложения. Передавайте в событие только разрешенные к хранению поля.
-
-### Резервный администратор
-
-Для одной локальной учетной записи вызовите `auth.HashLocalPassword` при подготовке конфигурации. Пароль должен содержать минимум 15 символов и занимать до 1024 байт в UTF-8. Сохраните полученную строку Argon2id в хранилище секретов. Укажите одинаковые имя и хеш на всех репликах.
-
-```go
-local, err := auth.NewLocalLogin(sessions, origin, username, passwordHash)
-if err != nil {
-    return err
-}
-mux.Handle("POST /local-login", local)
-isAdmin := func(_ *http.Request, actor auth.Actor) (bool, error) {
-    return local.IsAdmin(actor), nil
-}
-mux.Handle("GET /admin", guard.Require(isAdmin, statusHandler))
-```
-
-Для резервного входа зарегистрируйте обработчик отдельно от OIDC. Приложение должно запускаться и обслуживать этот маршрут при недоступном провайдере. Используйте один экземпляр `LocalLogin` на процесс и общее хранилище сессий. Обработчику нужен HTTPS до Go-сервера с точным заголовком Origin. При завершении TLS на прокси настройте HTTPS и на участке до приложения.
-
-Отправьте JSON с полями `username` и `password`. Успешный вход возвращает 204 и устанавливает cookie сессии и CSRF. Один экземпляр допускает одну попытку за две секунды, при превышении возвращает 429. Проверяйте права через `IsAdmin` с текущей конфигурацией. При отключении уберите маршрут и разрешение в политике. Для повторного включения создайте новый хеш с новой солью, чтобы прежние сессии не получили доступ.
-
-## Проверки и pull request
+Start with the [code map](docs/CODEMAP.md) and [repository instructions](AGENTS.md). Run these checks from the repository root.
 
 ```sh
-go test -race ./...
+go mod tidy -diff
 go vet ./...
+go test -race ./...
 ./scripts/peek sync
 ./scripts/peek check
 ./scripts/poke contract --config poke.toml --out .artifacts/contract
 ```
 
-По умолчанию обертки `peek` и `poke` при каждом запуске проверяют последний стабильный релиз на GitHub (`latest`). Они скачивают бинарник один раз для каждой версии и проверяют его контрольную сумму. Для запуска из кеша без сети укажите уже загруженный тег в `PEEK_VERSION` или `POKE_VERSION`.
+The `peek` and `poke` wrappers check GitHub for the latest stable release on every invocation. They verify the archive checksum before caching each version. For offline use, set `PEEK_VERSION` or `POKE_VERSION` to an already cached tag.
 
-Для локальной проверки перед коммитом и разрешения конфликтов карты кода выполните один раз:
+To install the pre-commit hook and the merge driver for the generated code map, run these commands once per clone.
 
 ```sh
 ./scripts/peek install-hooks
 git config merge.peek-codemap.driver './scripts/peek merge-codemap %O %A %B'
 ```
 
-Открывайте pull request в `main` с заголовком по [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/). Задача `test` проверяет Go 1.26 и 1.27, форматирование, зависимости, карту кода и соответствие маршрутов спецификации. Семантику ответов проверяют Go-тесты.
+Open a pull request against `main` with a [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/) title. [CI](.github/workflows/ci.yml) tests Go 1.26 and 1.27, checks formatting and dependencies, and validates the documentation. `poke contract` compares methods and paths. Go tests check response behavior.
 
-## Выпуск версии
+## Publish a release
 
-После успешного CI на `main` создайте на проверенном коммите новый тег вида `vX.Y.Z` и отправьте его в GitHub. Для текущего пути модуля подходят версии `v0` и `v1`. Опубликованный тег защищен от изменения и удаления.
+Once CI passes on `main`, push a new stable `vX.Y.Z` tag pointing to the tested commit. The current module path supports major versions 0 and 1. Published version tags are immutable.
 
-Тег делает версию доступной для Go. [Release](.github/workflows/release.yml) проверяет, что коммит входит в историю `main`, скачивает модуль через `proxy.golang.org` и проверяет `@latest`. Затем GitHub создает [релиз](https://github.com/ArtefactoO/platform-kit/releases) с автоматически собранными примечаниями.
+The tag makes the version available to Go. The [release workflow](.github/workflows/release.yml) checks the tagged commit's ancestry and module path, downloads that version from the public Go proxy, and checks `@latest` before creating the GitHub release with generated notes.
 
-Если прокси еще не видит версию, workflow повторяет проверку. Для ручного повтора выберите **Actions → Release → Run workflow**, ветку `main` и существующий тег. Повторный запуск сохраняет уже опубликованный релиз.
+If the proxy is slow to index the tag, the workflow retries. To resume, open **Actions → Release → Run workflow**, select `main` and enter the existing tag. A rerun preserves an already published release.
 
-## Документация
-
-| Задача | Материал |
-| --- | --- |
-| Найти тип или зависимость | [Карта кода](docs/CODEMAP.md) |
-| Проверить маршруты примера | [OpenAPI](examples/service/openapi.yaml) |
-| Проверить локальный вход и доступ администратора | [Исполняемый пример](auth/local_example_test.go) |
-| Подготовить изменение | [Правила репозитория](AGENTS.md) |
-
-[MIT](LICENSE)
+[MIT license](LICENSE)
